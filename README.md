@@ -1,5 +1,7 @@
 # LAN SyncPlay
 
+English | [繁體中文](README.zh.md)
+
 Synchronized multi-device audio playback over your local Wi-Fi network — zero mobile apps, zero cloud servers, and a single Python file.
 
 Turn laptops, iPhones, iPads, and Android phones on the same Wi-Fi into a synchronized multi-speaker system using only their built-in web browsers.
