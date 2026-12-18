@@ -1,5 +1,8 @@
 # LAN SyncPlay
 
+![LAN SyncPlay — every device on your Wi-Fi, playing the same song in sync](docs/images/banner.svg)
+
+
 English | [繁體中文](README.zh.md)
 
 Synchronized multi-device audio playback over your local Wi-Fi network — zero mobile apps, zero cloud servers, and a single Python file.
@@ -22,6 +25,10 @@ Turn laptops, iPhones, iPads, and Android phones on the same Wi-Fi into a synchr
 - **iOS Lock-Screen Playback**:
   - Configures `navigator.audioSession.type = "playback"`, a silent looping `<audio>` keep-alive anchor, and `navigator.mediaSession` lock-screen metadata/controls so iPhones keep playing when the screen is locked.
 - **Bilingual Web UI**: English by default with a one-click **`EN / 繁中`** toggle in the top-right corner.
+
+| Host (desktop) | Guest (phone) |
+| --- | --- |
+| ![LAN SyncPlay host UI: folder playlist, sync volume and playback controls](docs/images/host-ui.png) | ![LAN SyncPlay guest UI on a phone: Join Sync, playlist and latency trim](docs/images/guest-ui.png) |
 
 ## Quick Start
 
@@ -55,6 +62,8 @@ python3 syncplay.py --dir ~/Music
 Typical LAN sync accuracy is within **±10–30 ms**.
 
 ## How Synchronization Works
+
+![How synchronization works: clock sync, scheduled start, local playback, drift correction](docs/images/how-it-works.svg)
 
 1. **Clock Sync**: Each client runs `/api/time` bursts, filters congested Wi-Fi outliers, and uses the median of the lowest-RTT cluster to estimate `server_ms - client_ms` (avoiding audio download bursts and validating sudden jumps after mobile sleep).
 2. **Scheduled Start**: Rather than "play now", the server schedules `start_server_ms` 1.0–1.5 seconds in the future and pushes state over `TCP_NODELAY` SSE. Each client compensates for `baseLatency + outputLatency` plus its own manual trim.

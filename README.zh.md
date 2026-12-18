@@ -1,5 +1,8 @@
 # LAN SyncPlay — 零安裝區域網多裝置同步聽歌
 
+![LAN SyncPlay — 同一 Wi-Fi 所有裝置同步播放同一首歌](docs/images/banner.svg)
+
+
 [English](README.md) | 繁體中文
 
 同一 Wi-Fi／區域網下，將手頭上嘅 **電腦、iPhone、iPad、Android 手機／平板** 變成同步播放嘅多聲道音響。  
@@ -20,6 +23,10 @@
   - 每部裝置都有獨立「本機延遲微調（`-500ms` 至 `+500ms`）」滑桿，藍牙喇叭或唔同機型可手動微調到完全合拍。
 - **iOS 鎖屏背景播放支援**：
   - 啟用 `navigator.audioSession = "playback"`、無聲循環保活音軌同 `MediaSession` 鎖屏控制，iPhone 鎖屏後仍可繼續同步播歌。
+
+| 主機（桌面） | 訪客（手機） |
+| --- | --- |
+| ![LAN SyncPlay 主機介面：資料夾播放列表、同步音量同播放控制](docs/images/host-ui.png) | ![LAN SyncPlay 手機訪客介面：加入同步、播放列表同延遲微調](docs/images/guest-ui.png) |
 
 ## 快速開始
 
@@ -48,6 +55,8 @@
 典型區域網同步誤差約 **±10–30 ms**。
 
 ## 同步原理
+
+![同步原理：時鐘對齊、排程起播、本機播放、漂移修正](docs/images/how-it-works.svg)
 
 1. **時鐘對齊**：伺服器以 `time.monotonic()` 維持對齊 Unix Epoch 嘅單調毫秒時鐘，瀏覽器進行多次 `/api/time` 探測，剔除 Wi-Fi 擠塞離群值後取最低 RTT 群集中位數，並於下載音訊期間自動避讓。
 2. **排程起播**：主機唔係廣播「而家播」，而係透過 `TCP_NODELAY` + SSE 廣播約定 1.0–1.5 秒後嘅伺服器精確起播時間點，各裝置扣除自身 `baseLatency + outputLatency` 同本機微調後以 Web Audio 精準排程。
