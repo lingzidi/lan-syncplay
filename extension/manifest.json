@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "LAN SyncPlay — YouTube Auto-Sync",
+  "version": "1.0.0",
+  "description": "Automatically sync YouTube playback (play, pause, seek, volume) from this PC to LAN SyncPlay across all devices.",
+  "permissions": ["storage", "tabs"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "http://localhost/*",
+    "http://192.168.*/*",
+    "http://10.*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "LAN SyncPlay YouTube Bridge"
+  }
+}

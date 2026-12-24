@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # /// script
 # requires-python = ">=3.10"
-# dependencies = ["imageio-ffmpeg"]
+# dependencies = ["imageio-ffmpeg", "yt-dlp"]
 # ///
 """LAN SyncPlay — Synchronized multi-device audio playback over a local network.
 
@@ -46,7 +46,7 @@ def _host_token():
 
 HOST_TOKEN = _host_token()
 SERVER_ID = secrets.token_hex(6)
-PAGE_VER = "v14"
+PAGE_VER = "v15"
 _EPOCH_ORIGIN_MS = time.time() * 1000.0
 _MONO_ORIGIN = time.monotonic()
 START_DELAY_MS = 1500  # Scheduled start delay so all devices prepare together
@@ -444,6 +444,14 @@ def _trim_cache_locked():
     return to_remove
 
 
+def _yt_dlp_mod():
+    try:
+        import yt_dlp
+        return yt_dlp
+    except Exception:
+        return None
+
+
 def _ensure_track_ready(ver):
     with state_lock:
         item = next((t for t in playlist if t["version"] == ver), None)
@@ -458,7 +466,8 @@ def _ensure_track_ready(ver):
             ev = threading.Event()
             transcode_events[ver] = ev
             leader = True
-        src_path = item["source_path"]
+        src_path = item.get("source_path")
+        yt_url = item.get("yt_url")
         need_tc = item.get("needs_transcode")
         orig_mime = item["mime"]
 
@@ -472,10 +481,47 @@ def _ensure_track_ready(ver):
 
     out_path = src_path
     out_mime = orig_mime
-    out_size = os.path.getsize(src_path) if os.path.exists(src_path) else 0
-    out_dur = get_audio_duration(src_path) if not need_tc else None
+    out_size = os.path.getsize(src_path) if (src_path and os.path.exists(src_path)) else 0
+    out_dur = get_audio_duration(src_path) if (src_path and not need_tc) else None
     ff = ffmpeg_exe()
-    if need_tc and ff and os.path.exists(src_path):
+    tmp_yt_raw = None
+
+    if yt_url:
+        yt_dlp = _yt_dlp_mod()
+        if yt_dlp:
+            out_tmpl = os.path.join(CACHE_DIR, f"{ver}.raw.%(ext)s")
+            opts = {
+                "format": "bestaudio/best",
+                "outtmpl": out_tmpl,
+                "noplaylist": True,
+                "quiet": True,
+                "no_warnings": True,
+                "nocheckcertificate": True,
+            }
+            if ff:
+                opts["ffmpeg_location"] = os.path.dirname(ff)
+            try:
+                with yt_dlp.YoutubeDL(opts) as ydl:
+                    info = ydl.extract_info(yt_url, download=True)
+                    if info:
+                        cand = ydl.prepare_filename(info)
+                        if os.path.exists(cand):
+                            tmp_yt_raw = cand
+                        else:
+                            prefix = f"{ver}.raw."
+                            for fn in os.listdir(CACHE_DIR):
+                                if fn.startswith(prefix):
+                                    tmp_yt_raw = os.path.join(CACHE_DIR, fn)
+                                    break
+                        if tmp_yt_raw and os.path.exists(tmp_yt_raw):
+                            src_path = tmp_yt_raw
+                            out_path = tmp_yt_raw
+                            out_mime = mimetypes.guess_type(tmp_yt_raw)[0] or "audio/mp4"
+                            out_size = os.path.getsize(tmp_yt_raw)
+            except Exception:
+                pass
+
+    if need_tc and ff and src_path and os.path.exists(src_path):
         wav_path = os.path.join(CACHE_DIR, f"{ver}.wav")
         try:
             r = subprocess.run(
@@ -487,6 +533,8 @@ def _ensure_track_ready(ver):
                 out_mime = "audio/wav"
                 out_size = os.path.getsize(wav_path)
                 out_dur = get_audio_duration(wav_path)
+                if tmp_yt_raw and tmp_yt_raw != wav_path:
+                    _remove_file_safe(tmp_yt_raw)
         except Exception:
             pass
 
@@ -494,12 +542,13 @@ def _ensure_track_ready(ver):
     with state_lock:
         item = next((t for t in playlist if t["version"] == ver), None)
         if item:
-            item["path"] = out_path
-            item["mime"] = out_mime
-            item["size"] = out_size
-            if out_dur is not None:
-                item["duration"] = out_dur
-            item["needs_transcode"] = False
+            if out_path and os.path.exists(out_path):
+                item["path"] = out_path
+                item["mime"] = out_mime
+                item["size"] = out_size
+                if out_dur is not None:
+                    item["duration"] = out_dur
+                item["needs_transcode"] = False
             _sync_playlist_state_locked(recompute_next=False)
             stale_cache = _trim_cache_locked()
         transcode_events.pop(ver, None)
@@ -508,6 +557,129 @@ def _ensure_track_ready(ver):
         _remove_file_safe(p)
     broadcast()
     return out_path, out_mime
+
+
+def add_youtube(url, single_only=False, select=False, auto_play=False, position=0.0, paused=False, wait_ready=False):
+    global current_index, next_index
+    yt_dlp = _yt_dlp_mod()
+    if not yt_dlp:
+        return 0, None, "yt-dlp is not installed. Run with 'uv run syncplay.py' or install yt-dlp."
+    url = (url or "").strip()
+    if not url:
+        return 0, None, "Please enter a YouTube URL."
+
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "extract_flat": "in_playlist",
+        "noplaylist": bool(single_only),
+        "nocheckcertificate": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+    except Exception as exc:
+        return 0, None, f"Failed to load YouTube info: {exc}"
+    if not info:
+        return 0, None, "Could not extract YouTube info."
+
+    entries = []
+    if info.get("_type") == "playlist" and info.get("entries") and not single_only:
+        for ent in list(info["entries"])[:100]:
+            if not ent:
+                continue
+            vid = ent.get("id")
+            vurl = ent.get("url") or (f"https://www.youtube.com/watch?v={vid}" if vid else None)
+            if vurl and not vurl.startswith("http") and vid:
+                vurl = f"https://www.youtube.com/watch?v={vid}"
+            if not vurl:
+                continue
+            entries.append({
+                "yt_id": vid or vurl,
+                "yt_url": vurl,
+                "title": (ent.get("title") or vid or "YouTube Track")[:180],
+                "duration": float(ent["duration"]) if ent.get("duration") else None,
+            })
+    else:
+        vid = info.get("id")
+        vurl = info.get("webpage_url") or (f"https://www.youtube.com/watch?v={vid}" if vid else url)
+        entries.append({
+            "yt_id": vid or vurl,
+            "yt_url": vurl,
+            "title": (info.get("title") or vid or "YouTube Track")[:180],
+            "duration": float(info["duration"]) if info.get("duration") else None,
+        })
+
+    if not entries:
+        return 0, None, "No playable YouTube tracks found."
+
+    added_count = 0
+    selected_ver = None
+    with state_lock:
+        first_idx = None
+        for ent in entries:
+            existing_idx = next((i for i, t in enumerate(playlist) if t.get("yt_id") == ent["yt_id"]), -1)
+            if existing_idx >= 0:
+                if first_idx is None:
+                    first_idx = existing_idx
+                continue
+            ver = f"{SERVER_ID}-{int(time.time() * 1000)}-{secrets.token_hex(3)}"
+            item = {
+                "id": ver,
+                "name": f"[YT] {ent['title']}",
+                "size": 0,
+                "version": ver,
+                "duration": ent["duration"],
+                "source_path": None,
+                "yt_url": ent["yt_url"],
+                "yt_id": ent["yt_id"],
+                "is_uploaded": False,
+                "path": None,
+                "mime": "audio/wav",
+                "needs_transcode": True,
+            }
+            playlist.append(item)
+            added_count += 1
+            if first_idx is None:
+                first_idx = len(playlist) - 1
+
+        was_empty = (current_index < 0)
+        if select or was_empty:
+            current_index = first_idx if first_idx is not None else 0
+            next_index = -1
+            _sync_playlist_state_locked(recompute_next=True)
+            selected_ver = playlist[current_index]["version"]
+            if not wait_ready:
+                state["position"] = max(0.0, float(position or 0.0))
+                if auto_play and not paused:
+                    state["status"] = "playing"
+                    state["start_server_ms"] = now_ms() + START_DELAY_MS
+                else:
+                    state["status"] = "paused"
+                    state["start_server_ms"] = None
+                state["seq"] += 1
+        else:
+            _sync_playlist_state_locked(recompute_next=(play_mode != "shuffle" or next_index < 0))
+            if first_idx is not None:
+                selected_ver = playlist[first_idx]["version"]
+
+    if wait_ready and selected_ver:
+        ready_path, _ = _ensure_track_ready(selected_ver)
+        if not ready_path or not os.path.exists(ready_path):
+            return added_count, selected_ver, "Failed to download YouTube audio."
+        with state_lock:
+            state["position"] = max(0.0, float(position or 0.0))
+            if auto_play and not paused:
+                state["status"] = "playing"
+                state["start_server_ms"] = now_ms() + 1200
+            else:
+                state["status"] = "paused"
+                state["start_server_ms"] = None
+            state["seq"] += 1
+
+    broadcast()
+    _prewarm_current_and_next()
+    return added_count, selected_ver, None
 
 
 def _prewarm_current_and_next():
@@ -738,7 +910,7 @@ hr.sep{border:0;border-top:1px solid #2c2c34;margin:10px 0}
 <div class="row" style="align-items:flex-start">
   <div class="grow">
     <h1>🎵 LAN SyncPlay</h1>
-    <p class="sub" data-i18n="subtitle">Same Wi-Fi · Multi-Device · Folder Playlist + Volume Sync · v14</p>
+    <p class="sub" data-i18n="subtitle">Same Wi-Fi · Multi-Device · Folder + YouTube + Volume Sync · v15</p>
   </div>
   <button class="secondary mini" id="langBtn" style="margin-top:10px">繁中</button>
 </div>
@@ -782,6 +954,13 @@ hr.sep{border:0;border-top:1px solid #2c2c34;margin:10px 0}
       <label class="small"><input type="checkbox" id="appendChk"> <span data-i18n="appendLbl">Append to playlist</span></label>
     </div>
     <div class="meta" id="scanMeta" data-i18n="scanTip">Tip: You can also drag &amp; drop a music folder onto start-uv-windows.bat</div>
+    <hr class="sep">
+    <div class="small" style="color:#f2efe9;font-weight:700" data-i18n="ytHeader">▶ YouTube Video / Playlist</div>
+    <div class="row" style="margin-top:6px">
+      <input class="grow" type="text" id="ytInput" placeholder="Paste YouTube video or playlist URL…">
+      <button class="mini" id="ytAddBtn" style="margin:0" data-i18n="ytAddBtn">Add</button>
+    </div>
+    <div class="meta" id="ytMeta" data-i18n="ytTip">Or install the Chrome/Edge extension in extension/ for automatic YouTube sync</div>
     <div style="margin-top:10px">
       <input type="file" id="file" accept="audio/*,.mp3,.m4a,.aac,.ogg,.opus,.wav,.flac" multiple>
       <div class="meta" id="uploadMeta" data-i18n="uploadTip">Or select multiple audio files from browser to add to playlist</div>
@@ -846,12 +1025,12 @@ hr.sep{border:0;border-top:1px solid #2c2c34;margin:10px 0}
 </main>
 <script>
 "use strict";
-const PAGE_VER = "v14";
+const PAGE_VER = "v15";
 const LANG_STORAGE_KEY = "syncplay_lang";
 const I18N = {
   en: {
     pageTitle: "LAN SyncPlay",
-    subtitle: "Same Wi-Fi · Multi-Device · Folder Playlist + Volume Sync · v14",
+    subtitle: "Same Wi-Fi · Multi-Device · Folder + YouTube + Volume Sync · v15",
     langToggle: "繁中",
     noTrack: "No track loaded",
     waitHostUpload: "Waiting for host to load music…",
@@ -874,6 +1053,14 @@ const I18N = {
     recursiveLbl: "Include subfolders",
     appendLbl: "Append to playlist",
     scanTip: "Tip: You can also drag & drop a music folder onto start-uv-windows.bat",
+    ytHeader: "▶ YouTube Video / Playlist",
+    ytAddBtn: "Add",
+    ytTip: "Or install the Chrome/Edge extension in extension/ for automatic YouTube sync",
+    ytEnterUrl: "Please paste a YouTube URL",
+    ytLoading: "Loading YouTube info…",
+    ytAdded: "Added {n} YouTube track(s) (downloads on demand)",
+    ytExists: "Track already in playlist",
+    ytFailed: "YouTube load failed",
     uploadTip: "Or select multiple audio files from browser to add to playlist",
     joinBtn: "Join Sync",
     joinedBtn: "Joined ✓ (Tap to re-align)",
@@ -940,7 +1127,7 @@ const I18N = {
   },
   zh: {
     pageTitle: "LAN SyncPlay 同步聽歌",
-    subtitle: "同一區域網 · 多部裝置 · 資料夾自動歌單 + 音量同步 · v14",
+    subtitle: "同一區域網 · 多部裝置 · 資料夾 + YouTube + 音量同步 · v15",
     langToggle: "EN",
     noTrack: "未有歌曲",
     waitHostUpload: "等主機上載或載入歌曲…",
@@ -963,6 +1150,14 @@ const I18N = {
     recursiveLbl: "包含子資料夾",
     appendLbl: "追加到現有列表",
     scanTip: "貼士：亦可直接將音樂資料夾拖放到 start-uv-windows.bat 啟動",
+    ytHeader: "▶ YouTube 影片／播放清單",
+    ytAddBtn: "加入",
+    ytTip: "或安裝 extension/ 內嘅 Chrome/Edge 擴充功能，喺 YouTube 頁面自動同步播同停",
+    ytEnterUrl: "請先貼上 YouTube 連結",
+    ytLoading: "正在讀取 YouTube 資訊…",
+    ytAdded: "已加入 {n} 首 YouTube 歌曲（播放時按需下載轉檔）",
+    ytExists: "呢首歌已經喺播放列表入面",
+    ytFailed: "讀取 YouTube 失敗",
     uploadTip: "或從瀏覽器手動揀多首歌加入播放列表",
     joinBtn: "加入同步",
     joinedBtn: "已加入 ✓（撳多次重新對齊）",
@@ -1979,6 +2174,31 @@ if (isHost) {
       $("scanMeta").innerHTML = '<span class="warn">' + esc(t("pickPaste")) + '</span>';
     }
   };
+  async function addYoutubeUrl() {
+    const url = ($("ytInput").value || "").trim();
+    if (!url) { $("ytMeta").innerHTML = '<span class="warn">' + esc(t("ytEnterUrl")) + '</span>'; return; }
+    $("ytAddBtn").disabled = true;
+    $("ytMeta").textContent = t("ytLoading");
+    try {
+      const r = await fetch("/api/youtube?host=" + encodeURIComponent(hostToken), {
+        method: "POST", headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({url, select: false, auto_play: false}),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        $("ytMeta").innerHTML = '<span class="bad">' + esc(j.error || t("ytFailed")) + '</span>';
+      } else {
+        $("ytInput").value = "";
+        $("ytMeta").innerHTML = '<span class="ok">' + esc(j.added > 0 ? t("ytAdded", {n: j.added}) : t("ytExists")) + '</span>';
+      }
+    } catch (e) {
+      $("ytMeta").innerHTML = '<span class="bad">' + esc(t("ytFailed")) + '</span>';
+    } finally {
+      $("ytAddBtn").disabled = false;
+    }
+  }
+  $("ytAddBtn").onclick = addYoutubeUrl;
+  $("ytInput").addEventListener("keydown", e => { if (e.key === "Enter") addYoutubeUrl(); });
   $("playlistItems").onclick = e => {
     const el = e.target.closest("[data-act]");
     if (!el) return;
@@ -2128,10 +2348,21 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("Pragma", "no-cache")
         self.send_header("Expires", "0")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         if self.close_connection:
             self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
+
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def _is_host(self, qs):
         return secrets.compare_digest(qs.get("host", [""])[0], HOST_TOKEN)
@@ -2144,6 +2375,11 @@ class Handler(BaseHTTPRequestHandler):
             self._send(200, {"server_ms": now_ms()})
         elif u.path == "/api/state":
             self._send(200, public_state())
+        elif u.path == "/api/local_token":
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                self._send(403, {"error": "localhost only"})
+                return
+            self._send(200, {"host_token": HOST_TOKEN, "page_ver": PAGE_VER, "server_id": SERVER_ID})
         elif u.path == "/api/devices":
             with state_lock:
                 _ready_count_locked()
@@ -2364,6 +2600,29 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, {"error": err})
                 return
             self._send(200, {"ok": True, "count": count, "state": public_state()})
+        elif u.path == "/api/youtube":
+            if not self._is_host(qs):
+                self.close_connection = True
+                self._send(403, {"error": "host only"})
+                return
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}")
+            except Exception:
+                body = {}
+            url = str(body.get("url") or "").strip()
+            cnt, ver, err = add_youtube(
+                url,
+                single_only=bool(body.get("single_only", False)),
+                select=bool(body.get("select", False)),
+                auto_play=bool(body.get("auto_play", False)),
+                position=float(body.get("position") or 0.0),
+                paused=bool(body.get("paused", False)),
+                wait_ready=bool(body.get("wait_ready", False)),
+            )
+            if err:
+                self._send(400, {"error": err})
+                return
+            self._send(200, {"ok": True, "added": cnt, "version": ver, "state": public_state()})
         elif u.path == "/api/pick_dir":
             if not self._is_host(qs):
                 self.close_connection = True

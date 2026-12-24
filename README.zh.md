@@ -10,6 +10,9 @@
 
 ## 特色功能
 
+- **YouTube 自動同步（Chrome / Edge 擴充功能 + 內建 `yt-dlp`）**：
+  - 主機網頁可直接貼入 YouTube 影片／播放清單連結；更可載入內附嘅 **Chrome / Edge 擴充功能（`extension/`）**，連貼上都省返！
+  - 喺電腦 A 打開 YouTube 播歌、暫停、拖動進度條或調音量時，擴充功能會自動靜音 YouTube 分頁（避免重疊回音）、自動叫 SyncPlay 載入音軌並對齊畫面，令電腦 A、電腦 B 同所有手機完全同步播放／暫停。
 - **零安裝跨平台**：任何手機／平板／電腦打開瀏覽器或掃描畫面 **QR Code** 即刻加入同步（建議用 Safari / Chrome）。
 - **免手動上載（本機資料夾直接載入）**：
   - 支援 `--dir "D:\Music"` 啟動參數、將資料夾直接拖放到 `start-uv-windows.bat`，或放喺同目錄 `songs/` 自動載入。
@@ -31,7 +34,7 @@
 ## 快速開始
 
 ### 1. 啟動主機
-- **uv（推薦，自動帶 Python 同約 25MB ffmpeg）**：
+- **uv（推薦，自動帶 Python、約 25MB ffmpeg 同 `yt-dlp`）**：
   ```bash
   uv run syncplay.py
   # 或者直接指定音樂資料夾：
@@ -53,6 +56,18 @@
 5. 主機撳 **「▶ 播放」**，全部裝置會喺約定時間點一齊準確開聲。
 
 典型區域網同步誤差約 **±10–30 ms**。
+
+### 3. YouTube 自動同步（Chrome / Edge 擴充功能）
+
+想喺電腦 A 直接開 YouTube 播歌，電腦 B（同手機）一齊出聲，電腦 A 一按暫停／跳時間就全部自動跟住停／跳，連貼連結都唔使？
+
+1. 喺電腦 A 啟動 `uv run syncplay.py`，並喺電腦 A、電腦 B 同其他要出聲嘅裝置打開 SyncPlay 網頁並各撳一次 **「加入同步」**。
+2. 喺電腦 A 嘅 Chrome 或 Edge 地址欄輸入 `chrome://extensions`（Edge 用 `edge://extensions`）。
+3. 開啟右上角 **「開發者模式」**。
+4. 撳 **「載入未封裝項目」**，揀呢個專案入面嘅 `extension` 資料夾。
+5. 直接打開 `youtube.com` 或 `music.youtube.com` 播片——擴充功能會自動配對本機 SyncPlay、靜音 YouTube 分頁（免回音），並即時同步 **播放／暫停／進度／音量** 到全部裝置！
+
+> 如果唔裝擴充功能，亦可以直接喺主機網頁嘅 YouTube 輸入框貼入單條影片或 Playlist 連結。
 
 ## 同步原理
 

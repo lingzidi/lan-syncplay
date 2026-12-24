@@ -11,6 +11,9 @@ Turn laptops, iPhones, iPads, and Android phones on the same Wi-Fi into a synchr
 
 ## Features
 
+- **YouTube Auto-Sync (Chrome / Edge Extension + Built-in `yt-dlp`)**:
+  - Paste any YouTube video or playlist URL directly in the Host web UI, **or** install the bundled Chrome/Edge extension (`extension/`) for zero-paste auto-sync.
+  - When you play, pause, seek, or adjust volume on YouTube on PC A, the extension automatically mutes the YouTube tab (no double-audio echo), extracts the audio on SyncPlay, visually aligns the video, and plays/pauses/seeks PC A, PC B, and every connected phone in sync.
 - **Zero-Install Browser Clients**: Open the guest URL or scan the built-in offline **QR Code** from any phone, tablet, or computer (Safari / Chrome).
 - **Direct Local Folder Scanning (No Manual Uploading)**:
   - Launch with `--dir /path/to/music`, drag and drop a music folder onto `start-uv-windows.bat`, or place tracks in a `songs/` folder next to `syncplay.py`.
@@ -34,7 +37,7 @@ Turn laptops, iPhones, iPads, and Android phones on the same Wi-Fi into a synchr
 
 ### 1. Start the Host Server
 
-Using **[uv](https://docs.astral.sh/uv/)** (recommended — automatically provisions Python and `imageio-ffmpeg`):
+Using **[uv](https://docs.astral.sh/uv/)** (recommended — automatically provisions Python, `imageio-ffmpeg`, and `yt-dlp`):
 
 ```bash
 uv run syncplay.py
@@ -60,6 +63,18 @@ python3 syncplay.py --dir ~/Music
 5. Press **▶ Play** on the Host — all devices start at the exact scheduled timestamp.
 
 Typical LAN sync accuracy is within **±10–30 ms**.
+
+### 3. YouTube Auto-Sync (Chrome / Edge Extension)
+
+Want to watch/play YouTube on PC A and have PC B (and phones) play/pause/seek in sync automatically — without pasting URLs?
+
+1. Keep `uv run syncplay.py` running on PC A, and open SyncPlay (tap **Join Sync**) on PC A, PC B, and any phones that should output audio.
+2. In Chrome or Edge on PC A, open `chrome://extensions` (or `edge://extensions`).
+3. Turn on **Developer mode** (top-right).
+4. Click **Load unpacked** and select the `extension` folder in this repository.
+5. Open any video on `youtube.com` or `music.youtube.com` — the extension auto-pairs with your local SyncPlay server, mutes the YouTube tab to avoid echo, and forwards **Play / Pause / Seek / Volume** in real time.
+
+> You can also paste any YouTube video or playlist URL directly into the **YouTube** input box on the Host web UI without the extension.
 
 ## How Synchronization Works
 

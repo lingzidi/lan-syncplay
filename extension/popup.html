@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LAN SyncPlay</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;width:300px;padding:14px;background:#101014;color:#f2efe9;font-family:system-ui,-apple-system,sans-serif;font-size:13px}
+h2{margin:0 0 8px;font-size:16px;display:flex;align-items:center;justify-content:space-between}
+.pill{font-size:11px;padding:2px 8px;border-radius:999px;background:#26262e;color:#a49f93}
+.pill.ok{color:#7ee787}.pill.bad{color:#ff7b72}
+.row{display:flex;align-items:center;justify-content:space-between;margin:8px 0;gap:8px}
+label{color:#d0ccc2;cursor:pointer}
+input[type=text]{width:100%;background:#1a1a20;color:#f2efe9;border:1px solid #353540;border-radius:8px;padding:7px 9px;font-size:12px;margin-top:4px}
+button{background:#ffd23f;color:#17191f;border:0;border-radius:999px;padding:8px 14px;font-size:13px;font-weight:800;cursor:pointer}
+button.secondary{background:#2c2c34;color:#f2efe9}
+.small{font-size:11px;color:#a49f93;margin-top:6px;line-height:1.5}
+</style>
+</head>
+<body>
+  <h2><span>🎵 LAN SyncPlay</span><span class="pill" id="statusPill">Checking…</span></h2>
+  <div class="row">
+    <label for="enabledChk"><b>Enable YouTube Auto-Sync</b></label>
+    <input type="checkbox" id="enabledChk" checked>
+  </div>
+  <div class="row">
+    <label for="muteChk">Mute YouTube tab (avoid echo)</label>
+    <input type="checkbox" id="muteChk" checked>
+  </div>
+  <div style="margin-top:8px">
+    <label for="serverUrl">SyncPlay Server URL</label>
+    <input type="text" id="serverUrl" value="http://127.0.0.1:8765">
+  </div>
+  <div style="margin-top:8px">
+    <label for="hostToken">Host Token (auto-detected on localhost)</label>
+    <input type="text" id="hostToken" placeholder="Auto-detected…">
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="saveBtn">Save</button>
+    <button id="openHostBtn" class="secondary">Open Host Player</button>
+  </div>
+  <div class="small" id="msg">Play/pause/seek/volume on YouTube will automatically sync to all devices in LAN SyncPlay.</div>
+  <script src="popup.js"></script>
+</body>
+</html>
